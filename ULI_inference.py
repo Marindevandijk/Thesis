@@ -30,7 +30,7 @@ class UnderdampedLangevinInference(object):
     in the preamble of each one):
     
     - compute_diffusion: infer D - either as a constant tensor or as a
-      linear combination of basis functions.
+      linear combination of basis functions. # noise strength 
 
     - compute_force: infer F(x) as a linear combination of basis
       functions.
@@ -47,6 +47,7 @@ class UnderdampedLangevinInference(object):
         self.data = data 
 
     def compute_diffusion(self,basis=None,method='noisy'): 
+        # noise strength 
         self.diffusion_method = method
         # Select the (noisy) local diffusion matrix estimator:
         if self.diffusion_method == 'discrete':
@@ -69,6 +70,7 @@ class UnderdampedLangevinInference(object):
         if basis is not None:
             # Case of a state-dependent diffusion coefficient: fit the
             # local estimator with the basis functions.
+            # fit the local diffusion estimates as a linear combination of basis functions.
             self.diffusion_basis = basis 
             
             # Select a projection basis
@@ -79,11 +81,17 @@ class UnderdampedLangevinInference(object):
                 funcs,is_interacting = ULI_bases.basis_selector(self.diffusion_basis,self.data)
 
             # Prepare the functions:
+            """Computes gram matrices of basis functions using inner product emperical,
+                build matrix H = B^{-1/2}"""
             self.diffusion_projectors = TrajectoryProjectors(self.data.inner_product_empirical,funcs)
             # Reshape into vectors as inner product allows for only one 
             # non-particle index:
             D_local_reshaped = [ np.array([ flatten_symmetric(Di,self.data.d) for Di in D_local(t) ]) for t in range(len(self.data.dt))  ]
+            # diffusion projectors.b is basis evaluated along trajectory
+            #inner product imperical computes correlation between measured local difussion vector and each basis function
+            #Multiplying by H applies the projector (think: multiplying by G^-1 to solve for coefficients in the least-squares / projection sense.
             D_projections_reshaped = np.einsum('ma,ab->mb',self.data.inner_product_empirical(D_local_reshaped, self.diffusion_projectors.b, integration_style = integration_style), self.diffusion_projectors.H )
+
             # Back to matrix form:
             self.D_projections = np.array([ inflate_symmetric(Di,self.data.d) for Di in D_projections_reshaped.T]).T 
             self.D_ansatz,self.D_coefficients = self.diffusion_projectors.projector_combination(self.D_projections) 
@@ -112,6 +120,7 @@ class UnderdampedLangevinInference(object):
 
         # The time-irreversible part of the force is obtained as a
         # Stratonovich average.
+        # inner_product (a,b) acceleration on b basis r = <a,ba> multiply by G^-1 to solve projection
         self.phi_projections = np.einsum('ma,ab->mb',self.data.inner_product_empirical( self.data.a_hat, self.force_projectors.b, integration_style = 'Smooth' ), self.force_projectors.H )
         self.phi_ansatz,self.phi_coefficients = self.force_projectors.projector_combination(self.phi_projections)
 

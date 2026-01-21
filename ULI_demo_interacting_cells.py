@@ -22,17 +22,17 @@ import matplotlib.pyplot as plt
 # I. Prepare the data 
 
 #read in Dataset_S01 from https://www.pnas.org/doi/10.1073/pnas.2016602118#supplementary-materials
-trajectories = np.loadtxt('pnas.2016602118.sd01.txt')
-Ntrajectories = int(trajectories.shape[0]/2)
+trajectories = np.loadtxt('pnas.2016602118.sd01.txt') # shape = (2 * Ntrajectories, Nt)
+Ntrajectories = int(trajectories.shape[0]/2) # Number of systems, each system 2 rows
 
-delta_t_expt = 1/6 #in hours
+delta_t_expt = 1/6 #in hours, delta t = 10 min
 factor_divide = 50 #in microns
 
 X = []
 X_divided = []
 T = []
-for j_system in range(0,Ntrajectories-1):
-    xlist_system = trajectories[j_system*2:j_system*2+2,:]
+for j_system in range(0,Ntrajectories-1): # Range index j half of the rows
+    xlist_system = trajectories[j_system*2:j_system*2+2,:] # make list with everytime two cells, first j = 0 so trajectories from row [0:2] etc
     
     #plot an example trajectory
     if j_system==0:
@@ -41,17 +41,18 @@ for j_system in range(0,Ntrajectories-1):
         plt.plot(xlist_system[1,:])
 
     xlist_system_divided = xlist_system/factor_divide #normalize data to avoid large numbers
-    x_list_nonan = np.array([x for x in xlist_system[0,:] if not np.isnan(x)])
-    last_entry = len(x_list_nonan)
+    x_list_nonan = np.array([x for x in xlist_system[0,:] if not np.isnan(x)]) # Only keep values that are non NaN
+    last_entry = len(x_list_nonan) 
     
     #ordering: time, particles, dimension 
-    xlist = np.einsum('djt->tjd',np.array([xlist_system[:,:last_entry]]))
-    xlist_divided = np.einsum('djt->tjd',np.array([xlist_system_divided[:,:last_entry]]))
-    tlist = np.linspace(0,last_entry-1,last_entry)*delta_t_expt
+    xlist = np.einsum('djt->tjd',np.array([xlist_system[:,:last_entry]])) # shape (1,2,last entry) add new dimension d system index, reshape  (last_entry, 2, 1)
+    xlist_divided = np.einsum('djt->tjd',np.array([xlist_system_divided[:,:last_entry]])) # normalized
+    tlist = np.linspace(0,last_entry-1,last_entry)*delta_t_expt # time from [0,t]
 
     X.append(xlist)
     X_divided.append(xlist_divided)
     T.append(tlist)
+    #print(X[0]) # make from the list N lists in list 
 
 
 # We use a wrapper class, StochasticTrajectoryData, to format the data
@@ -123,3 +124,4 @@ plt.subplot(H,W,3)
 plotting_scripts_twocells.plot_friction(kernels,S.F_coefficients,N_bins,factor_divide)
 
 plt.tight_layout()
+plt.show()

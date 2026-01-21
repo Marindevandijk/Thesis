@@ -43,28 +43,29 @@ class StochasticTrajectoryData(object):
 
         """
         if trajectory_type == 'single':
-            Nparticles,self.d = X[0].shape
-            self.t = t[1:-2]
-            self.dt = t[2:-1] - t[1:-2] 
-            self.X_ito = 1. * X[1:-2]
-            self.X_smooth = 1./3  * ( X[:-3] + X[1:-2] + X[2:-1] )
-            self.X_strat = 0.5  *  ( X[1:-2] + X[2:-1] )
-            self.dX_plus  = X[3:] - X[2:-1]
-            self.dX  = X[2:-1] - X[1:-2]
-            self.dX_minus = X[1:-2] - X[:-3] 
-            self.Nparticles = [ X.shape[0] for X in self.X_ito ]
+            Nparticles,self.d = X[0].shape # [[[-24.303  ][ 45.681  ]]] - first system column amount of time steps and then x1 and x2 coordinates, d = 1
+            self.t = t[1:-2] # discard first and last two time points to align all finit difference arrays, for forward and backward and plus you need all points so start from 1 to -2
+            self.dt = t[2:-1] - t[1:-2] # Dt constant and aligns with central points
+            self.X_ito = 1. * X[1:-2] # just normal ito point 
+            self.X_smooth = 1./3  * ( X[:-3] + X[1:-2] + X[2:-1] ) # 3 point moving average, previous, current next
+            self.X_strat = 0.5  *  ( X[1:-2] + X[2:-1]) # state between state t and t +1
+            self.dX_plus  = X[3:] - X[2:-1] # forward increment one step ahead
+            self.dX  = X[2:-1] - X[1:-2] # Dx main forward increment x_k+1 - xk
+            self.dX_minus = X[1:-2] - X[:-3] #backward increment
+            self.Nparticles = [ X.shape[0] for X in self.X_ito ] 
             self.Ntrajectories = 1
             # Total time-per-particle in the trajectory
-            self.tauN = np.einsum('t,t->',self.dt,self.Nparticles)
+            self.tauN = np.einsum('t,t->',self.dt,self.Nparticles) 
             if V is None:
                 alpha = 0.5
-                self.v_hat = np.einsum('tim,t->tim',alpha * self.dX - (alpha - 1.) * self.dX_minus, 1. /self.dt)
+                self.v_hat = np.einsum('tim,t->tim',alpha * self.dX - (alpha - 1.) * self.dX_minus, 1. /self.dt)  # 0.5 * dx +dx_minus /dt
+                
             else:
                 self.v_hat = V[1:-2]
-            self.a_hat = np.einsum('tim,t->tim',self.dX - self.dX_minus, 1. /self.dt**2)
+            self.a_hat = np.einsum('tim,t->tim',self.dX - self.dX_minus, 1. /self.dt**2) # discrete second derivatice X_k+1 -2 Xk + Xk_1/dt^2
 
-        elif trajectory_type == 'multiple':
-            # Concatenate multiple trajectories
+        elif trajectory_type == 'multiple': 
+            # Concatenate multiple trajectories, run single and add them
             self.Ntrajectories = len(X)
             self.d = X[0].shape[2]
             self.t = None    # This argument becomes invalid: no
@@ -102,6 +103,9 @@ class StochasticTrajectoryData(object):
         #  - with a dxN-dimensional callable function f(X) (eg for the
         #    moments); will apply it on all time-points and particles,
         #    with corresponding arguments.
+        """it computes an empirical inner product (i.e., a time integral of a product) of two functions 
+        f and g evaluated along your trajectory, averaged over particles, and summed/integrated over time.
+        turns trajectory data in kind of object needed for regression/projection"""
         if integration_style=='Ito':
             X = self.X_ito
             V = self.v_hat
@@ -110,19 +114,27 @@ class StochasticTrajectoryData(object):
             X = self.X_smooth
             V = self.v_hat
             dt = self.dt
-        elif integration_style=='Dnoisy':
+        elif integration_style=='Dnoisy': # tries to reduce discretization/noise bias
             X = self.X_strat + 0.25*(self.dX_plus-self.dX_minus)
             V = [  (4 * self.dX[t] + 1 * (self.dX_plus[t]+self.dX_minus[t])) / (6 * self.dt[t]) for t in range(len(self.dX)) ]
             dt = self.dt
         else:
             raise KeyError("Wrong integration_style keyword.")
         func = lambda t : np.einsum('im,in->mn', f(X[t],V[t]) if callable(f) else f[t] , g(X[t],V[t]) if callable(g) else g[t] )
+        """F(t) has shape (Nparticles,m)- index i,m
+            G(t)shape (Nparticles,m)- index i,n
+            np.einsum computes matrix M_mn (t)= sum^N F_im(t)* G_in(t) particle-summed outer product
+            implies obey same stochastic equation of motion
+             Gram matrix: -> emperical estimate of covariance 
+            diagonal terms → how large each basis function is on average
+            off-diagonal terms → how correlated two basis functions are"""
         return self.trajectory_integral(func,dt)
 
     def trajectory_integral(self,func,dt=None):
         # A helper function to perform trajectory integrals with
         # constant memory use. The function takes integers as
         # argument.
+        """Sum integral over time"""
         if dt is None:
             dt = self.dt
         result = 0. # Generic initialization - works with any
